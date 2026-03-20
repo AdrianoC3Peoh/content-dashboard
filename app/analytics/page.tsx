@@ -7,13 +7,13 @@ import {
 } from "recharts"
 import {
   BarChart2, TrendingUp, Users, Eye, Zap,
-  Bookmark, Image, Film, Grid3x3,
+  Bookmark, Image, Film, Grid3x3, CalendarRange, Check,
 } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type Period = "7d" | "30d" | "90d"
+type Period = "7d" | "30d" | "90d" | "custom"
 type PostType = "feed" | "reels" | "carrossel"
 
 interface TopPost {
@@ -51,7 +51,7 @@ const POSTS_PERFORMANCE: TopPost[] = [
   { title: "Adamá — making of",        alcance: 1980, curtidas: 132, comentarios: 15,  salvos: 63,  tipo: "reels"    },
 ]
 
-const KPI_DATA: Record<Period, KpiSnapshot> = {
+const KPI_DATA: Record<"7d" | "30d" | "90d", KpiSnapshot> = {
   "7d": {
     impressoes: 12400,
     engajamento: 4.7,
@@ -92,7 +92,7 @@ const KPI_DATA: Record<Period, KpiSnapshot> = {
 
 // ─── Chart data ───────────────────────────────────────────────────────────────
 
-const IMPRESSOES_DATA: Record<Period, { date: string; value: number }[]> = {
+const IMPRESSOES_DATA: Record<"7d" | "30d" | "90d", { date: string; value: number }[]> = {
   "7d": [
     { date: "14 mar", value: 1420 },
     { date: "15 mar", value: 1850 },
@@ -119,7 +119,7 @@ const IMPRESSOES_DATA: Record<Period, { date: string; value: number }[]> = {
   ],
 }
 
-const SEGUIDORES_DATA: Record<Period, { date: string; value: number }[]> = {
+const SEGUIDORES_DATA: Record<"7d" | "30d" | "90d", { date: string; value: number }[]> = {
   "7d": [
     { date: "14 mar", value: 1102 },
     { date: "15 mar", value: 1108 },
@@ -146,7 +146,7 @@ const SEGUIDORES_DATA: Record<Period, { date: string; value: number }[]> = {
   ],
 }
 
-const ENGAJAMENTO_DATA: Record<Period, { date: string; value: number }[]> = {
+const ENGAJAMENTO_DATA: Record<"7d" | "30d" | "90d", { date: string; value: number }[]> = {
   "7d": [
     { date: "14 mar", value: 3.8 },
     { date: "15 mar", value: 5.2 },
@@ -171,6 +171,49 @@ const ENGAJAMENTO_DATA: Record<Period, { date: string; value: number }[]> = {
     { date: "fev",    value: 4.7 },
     { date: "mar",    value: 5.1 },
   ],
+}
+
+// ─── Custom period helpers ────────────────────────────────────────────────────
+
+function daysBetween(start: string, end: string): number {
+  const ms = new Date(end).getTime() - new Date(start).getTime()
+  return Math.max(1, Math.round(ms / 86_400_000))
+}
+
+function interpolateKpi(days: number): KpiSnapshot {
+  const t = Math.min(1, Math.max(0, (days - 7) / 83))
+  const lerp = (a: number, b: number) => a + (b - a) * t
+  return {
+    impressoes:        Math.round(lerp(12400,  134200)),
+    engajamento:       parseFloat(lerp(4.7,    4.9).toFixed(1)),
+    seguidores:        Math.round(lerp(38,     389)),
+    postagens:         Math.round(lerp(3,      28)),
+    salvamentos:       Math.round(lerp(842,    8740)),
+    impressoesDelta:   parseFloat(lerp(8.2,    21.8).toFixed(1)),
+    engajamentoDelta:  parseFloat(lerp(0.3,    -0.2).toFixed(1)),
+    seguidoresDelta:   parseFloat(lerp(12.5,   27.4).toFixed(1)),
+    postagensDelta:    Math.round(lerp(1,      5)),
+    salvamentosDelta:  parseFloat(lerp(15.4,   31.6).toFixed(1)),
+  }
+}
+
+function generateCustomChartData(start: string, end: string) {
+  const days = daysBetween(start, end)
+  const points = Math.min(days, 8)
+  const fmt = (d: Date) => d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(".", "")
+
+  return Array.from({ length: points }, (_, i) => {
+    const t = points === 1 ? 0 : i / (points - 1)
+    const date = new Date(start)
+    date.setDate(date.getDate() + Math.round(t * days))
+    const noise = 0.85 + Math.sin(i * 2.4) * 0.15
+    return {
+      date: fmt(date),
+      impressoes:  Math.round((3200 + t * 46000) * noise),
+      seguidores:  Math.round(998  + t * 142),
+      engajamento: parseFloat(((3.8 + t * 1.4) * noise).toFixed(1)),
+    }
+  })
 }
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
@@ -243,13 +286,43 @@ function ChartCard({ title, subtitle, children }: {
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
-  const [period, setPeriod] = useState<Period>("30d")
-  const kpi = KPI_DATA[period]
+  const [period, setPeriod]           = useState<Period>("30d")
+  const [showCustom, setShowCustom]   = useState(false)
+  const [customStart, setCustomStart] = useState("")
+  const [customEnd, setCustomEnd]     = useState("")
+  const [appliedRange, setAppliedRange] = useState<{ start: string; end: string; days: number } | null>(null)
+
+  const isCustomActive = period === "custom" && appliedRange !== null
+
+  // Resolve KPI and chart data
+  const kpi = isCustomActive
+    ? interpolateKpi(appliedRange!.days)
+    : KPI_DATA[period as "7d" | "30d" | "90d"]
+
+  const customChartData = isCustomActive ? generateCustomChartData(appliedRange!.start, appliedRange!.end) : null
+
+  const impressoesData  = customChartData ? customChartData.map(d => ({ date: d.date, value: d.impressoes }))  : IMPRESSOES_DATA[period as "7d" | "30d" | "90d"]
+  const seguidoresData  = customChartData ? customChartData.map(d => ({ date: d.date, value: d.seguidores }))  : SEGUIDORES_DATA[period as "7d" | "30d" | "90d"]
+  const engajamentoData = customChartData ? customChartData.map(d => ({ date: d.date, value: d.engajamento })) : ENGAJAMENTO_DATA[period as "7d" | "30d" | "90d"]
+
+  function applyCustomRange() {
+    if (!customStart || !customEnd || customEnd < customStart) return
+    const days = daysBetween(customStart, customEnd)
+    setAppliedRange({ start: customStart, end: customEnd, days })
+    setPeriod("custom")
+    setShowCustom(false)
+  }
+
+  function formatCustomLabel() {
+    if (!appliedRange) return "Personalizado"
+    const fmt = (s: string) => new Date(s + "T00:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(".", "")
+    return `${fmt(appliedRange.start)} – ${fmt(appliedRange.end)}`
+  }
 
   return (
     <div className="p-8 gap-6 flex flex-col flex-1">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <div className="flex items-center gap-2.5">
             <BarChart2 className="w-5 h-5 text-violet-400" />
@@ -257,12 +330,13 @@ export default function AnalyticsPage() {
           </div>
           <p className="text-xs text-muted-foreground/60 mt-1">Desempenho do perfil no Instagram</p>
         </div>
+
         {/* Period selector */}
-        <div className="flex items-center gap-1.5">
-          {(["7d", "30d", "90d"] as Period[]).map(p => (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(["7d", "30d", "90d"] as const).map(p => (
             <button
               key={p}
-              onClick={() => setPeriod(p)}
+              onClick={() => { setPeriod(p); setShowCustom(false); }}
               className={
                 period === p
                   ? "bg-foreground text-background border-transparent rounded-lg px-3.5 py-1.5 text-xs font-medium"
@@ -272,8 +346,63 @@ export default function AnalyticsPage() {
               {p === "7d" ? "7 dias" : p === "30d" ? "30 dias" : "90 dias"}
             </button>
           ))}
+
+          {/* Custom range button */}
+          <button
+            onClick={() => { setShowCustom(v => !v); }}
+            className={[
+              "flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium border transition-colors",
+              period === "custom"
+                ? "bg-violet-400/10 text-violet-400 border-violet-400/25"
+                : showCustom
+                ? "bg-white/[0.05] text-foreground border-white/[0.15]"
+                : "border-white/[0.08] text-muted-foreground hover:text-foreground hover:border-white/[0.15]",
+            ].join(" ")}
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            {period === "custom" ? formatCustomLabel() : "Personalizado"}
+          </button>
         </div>
       </div>
+
+      {/* Custom date range panel */}
+      {showCustom && (
+        <div className="rounded-xl border border-white/[0.08] bg-card ring-1 ring-white/[0.07] px-5 py-4 flex flex-wrap items-end gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] uppercase tracking-widest font-medium text-muted-foreground/60">Data inicial</label>
+            <input
+              type="date"
+              value={customStart}
+              onChange={e => setCustomStart(e.target.value)}
+              max={customEnd || undefined}
+              className="h-9 rounded-lg border border-input bg-input/30 px-3 text-sm text-foreground outline-none transition-colors focus:border-ring [color-scheme:dark]"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] uppercase tracking-widest font-medium text-muted-foreground/60">Data final</label>
+            <input
+              type="date"
+              value={customEnd}
+              onChange={e => setCustomEnd(e.target.value)}
+              min={customStart || undefined}
+              className="h-9 rounded-lg border border-input bg-input/30 px-3 text-sm text-foreground outline-none transition-colors focus:border-ring [color-scheme:dark]"
+            />
+          </div>
+          <button
+            onClick={applyCustomRange}
+            disabled={!customStart || !customEnd || customEnd < customStart}
+            className="flex items-center gap-1.5 h-9 rounded-lg px-4 text-xs font-medium bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Aplicar
+          </button>
+          {customStart && customEnd && customEnd >= customStart && (
+            <p className="text-[11px] text-muted-foreground/50 self-end pb-2">
+              {daysBetween(customStart, customEnd)} dias selecionados
+            </p>
+          )}
+        </div>
+      )}
 
       <Separator className="opacity-20" />
 
@@ -318,7 +447,7 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <ChartCard title="Impressões" subtitle="Alcance total no período">
           <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={IMPRESSOES_DATA[period]} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+            <AreaChart data={impressoesData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
               <defs>
                 <linearGradient id="impressoesGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%"  stopColor="#8b5cf6" stopOpacity={0.25} />
@@ -340,7 +469,7 @@ export default function AnalyticsPage() {
 
         <ChartCard title="Seguidores" subtitle="Crescimento da base">
           <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={SEGUIDORES_DATA[period]} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+            <AreaChart data={seguidoresData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
               <defs>
                 <linearGradient id="seguidoresGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%"  stopColor="#34d399" stopOpacity={0.25} />
@@ -363,7 +492,7 @@ export default function AnalyticsPage() {
 
       <ChartCard title="Taxa de Engajamento" subtitle="Percentual por publicação">
         <ResponsiveContainer width="100%" height={200}>
-          <BarChart data={ENGAJAMENTO_DATA[period]} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+          <BarChart data={engajamentoData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
             <XAxis dataKey="date" tick={{ fontSize: 10, fill: "rgba(255,255,255,0.3)" }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fontSize: 10, fill: "rgba(255,255,255,0.3)" }} axisLine={false} tickLine={false} unit="%" />
