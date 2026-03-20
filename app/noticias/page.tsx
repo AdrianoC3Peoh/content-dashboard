@@ -355,7 +355,7 @@ function NewsCard({
             )}>
               {sourceInitial(item.source)}
             </span>
-            <span className="text-[11px] text-muted-foreground/70 truncate font-medium">{item.source}</span>
+            <span className="text-[12px] text-foreground/80 truncate font-semibold">{item.source}</span>
           </div>
           <span className="text-[11px] text-muted-foreground/40 shrink-0" title={formatDate(item.publishedAt)}>
             {timeAgo(item.publishedAt)}
@@ -546,7 +546,7 @@ export default function NoticiasPage() {
                     {sourceInitial(s.name)}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-foreground/80 truncate">{s.name}</p>
+                    <p className="text-xs font-bold text-foreground/90 truncate">{s.name}</p>
                     <p className="text-[10px] text-muted-foreground/50">{s.count} artigos</p>
                   </div>
                 </div>
